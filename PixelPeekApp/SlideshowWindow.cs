@@ -16,7 +16,13 @@ namespace PixelPeek;
 public class SlideshowWindow : Window
 {   
     private readonly Image _image = new();
-    
+
+    /// <summary>
+    /// The animation currently playing in <see cref="_image"/>, if the current file is an animated GIF.
+    /// It owns the frame bitmaps, so it must be disposed instead of <see cref="_image"/>'s source.
+    /// </summary>
+    private GifAnimation? _animation;
+
     private int _index = -1;
 
     private bool _paused;
@@ -49,6 +55,7 @@ public class SlideshowWindow : Window
         base.OnClosing(e);
 
         _cursorTimer.Stop();
+        _animation?.Dispose();
 
         try
         {
@@ -172,12 +179,14 @@ public class SlideshowWindow : Window
 
             var path = Program.Files[_index];
             FileInfo info;
+            GifAnimation? animation;
             Bitmap bmp;
 
             try
             {
                 info = new FileInfo(path);
-                bmp = new Bitmap(info.FullName);
+                animation = GifAnimation.TryLoad(info.FullName, _image);
+                bmp = animation?.FirstFrame ?? new Bitmap(info.FullName);
             }
             catch (Exception ex)
             {
@@ -196,9 +205,13 @@ public class SlideshowWindow : Window
 
             // Free the previous bitmap right away. Its pixel data lives in native memory the GC
             // doesn't track, so without this, memory grows by tens of MB per large photo shown.
-            var previous = _image.Source as IDisposable;
+            // An animation owns its frames (one of which is the current source), so dispose it
+            // as a whole rather than just the visible frame.
+            IDisposable? previous = _animation ?? _image.Source as IDisposable;
+            _animation = animation;
             _image.Source = bmp;
             previous?.Dispose();
+            animation?.Start();
 
             _image.Stretch = Stretch.Uniform;
             _image.Width = this.ClientSize.Width;
