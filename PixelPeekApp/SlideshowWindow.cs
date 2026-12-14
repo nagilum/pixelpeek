@@ -26,6 +26,8 @@ public class SlideshowWindow : Window
     private int _index = -1;
 
     private bool _paused;
+
+    private bool _closed;
     
     private Task? _timerTask;
 
@@ -54,8 +56,10 @@ public class SlideshowWindow : Window
     {
         base.OnClosing(e);
 
+        _closed = true;
         _cursorTimer.Stop();
         _animation?.Dispose();
+        _animation = null;
 
         try
         {
@@ -136,6 +140,16 @@ public class SlideshowWindow : Window
             
             case Key.P or Key.Space:
                 _paused = !_paused;
+
+                if (_paused)
+                {
+                    _animation?.Pause();
+                }
+                else
+                {
+                    _animation?.Resume();
+                }
+
                 break;
         }
     }
@@ -185,8 +199,14 @@ public class SlideshowWindow : Window
             try
             {
                 info = new FileInfo(path);
-                animation = GifAnimation.TryLoad(info.FullName, _image);
-                bmp = animation?.FirstFrame ?? new Bitmap(info.FullName);
+
+                // Decode on a background thread so the window stays responsive. A large photo,
+                // and especially an animated GIF with many frames, can take a noticeable while.
+                (animation, bmp) = await Task.Run(() =>
+                {
+                    var gif = GifAnimation.TryLoad(info.FullName);
+                    return (gif, gif?.FirstFrame ?? new Bitmap(info.FullName));
+                });
             }
             catch (Exception ex)
             {
@@ -201,6 +221,21 @@ public class SlideshowWindow : Window
                 continue;
             }
 
+            // The window may have been closed while the file was loading.
+            if (_closed)
+            {
+                if (animation is not null)
+                {
+                    animation.Dispose();
+                }
+                else
+                {
+                    bmp.Dispose();
+                }
+
+                return false;
+            }
+
             this.Title = $"{info.Name} - {bmp.Size.Width}x{bmp.Size.Height} - PixelPeek v{Program.Version}";
 
             // Free the previous bitmap right away. Its pixel data lives in native memory the GC
@@ -211,7 +246,17 @@ public class SlideshowWindow : Window
             _animation = animation;
             _image.Source = bmp;
             previous?.Dispose();
-            animation?.Start();
+
+            if (animation is not null)
+            {
+                // Pause may have been pressed while the file was loading.
+                if (_paused)
+                {
+                    animation.Pause();
+                }
+
+                animation.Start(_image);
+            }
 
             _image.Stretch = Stretch.Uniform;
             _image.Width = this.ClientSize.Width;

@@ -13,6 +13,10 @@ namespace PixelPeek;
 /// Plays an animated GIF in an <see cref="Image"/> control by decoding every frame up front
 /// with SkiaSharp (which Avalonia already ships with) and cycling through them on a timer.
 /// </summary>
+/// <remarks>
+/// <see cref="TryLoad"/> touches no UI objects, so it can run on a background thread.
+/// Everything else must be called on the UI thread.
+/// </remarks>
 internal sealed class GifAnimation : IDisposable
 {
     /// <summary>
@@ -23,22 +27,24 @@ internal sealed class GifAnimation : IDisposable
 
     private const int DefaultFrameDelayMs = 100;
 
-    private readonly Image _target;
-
     private readonly WriteableBitmap[] _frames;
 
     private readonly TimeSpan[] _delays;
 
-    private readonly DispatcherTimer _timer = new();
+    // Created in Start rather than here, because a DispatcherTimer belongs to the UI thread
+    // and the constructor may run on a background thread.
+    private DispatcherTimer? _timer;
+
+    private Image? _target;
 
     private int _current;
 
-    private GifAnimation(Image target, WriteableBitmap[] frames, TimeSpan[] delays)
+    private bool _paused;
+
+    private GifAnimation(WriteableBitmap[] frames, TimeSpan[] delays)
     {
-        _target = target;
         _frames = frames;
         _delays = delays;
-        _timer.Tick += this.OnTimerTick;
     }
 
     public Bitmap FirstFrame => _frames[0];
@@ -49,7 +55,7 @@ internal sealed class GifAnimation : IDisposable
     /// Decodes the file as an animated GIF.
     /// </summary>
     /// <returns>Null if the file isn't a GIF or only has a single frame.</returns>
-    public static GifAnimation? TryLoad(string path, Image target)
+    public static GifAnimation? TryLoad(string path)
     {
         using var codec = SKCodec.Create(path);
 
@@ -118,21 +124,58 @@ internal sealed class GifAnimation : IDisposable
             throw;
         }
 
-        return new GifAnimation(target, frames, delays);
+        return new GifAnimation(frames, delays);
     }
 
-    public void Start()
+    /// <summary>
+    /// Shows the first frame in the given control and starts playing, unless paused.
+    /// </summary>
+    public void Start(Image target)
     {
+        _target = target;
         _current = 0;
         _target.Source = _frames[0];
+
+        _timer ??= new DispatcherTimer();
+        _timer.Tick -= this.OnTimerTick;
+        _timer.Tick += this.OnTimerTick;
         _timer.Interval = _delays[0];
-        _timer.Start();
+
+        if (!_paused)
+        {
+            _timer.Start();
+        }
+    }
+
+    /// <summary>
+    /// Freezes the animation on the current frame. Can be called before <see cref="Start"/>.
+    /// </summary>
+    public void Pause()
+    {
+        _paused = true;
+        _timer?.Stop();
+    }
+
+    /// <summary>
+    /// Continues from the current frame, showing it for its full delay again.
+    /// </summary>
+    public void Resume()
+    {
+        _paused = false;
+
+        if (_target is not null)
+        {
+            _timer?.Start();
+        }
     }
 
     public void Dispose()
     {
-        _timer.Stop();
-        _timer.Tick -= this.OnTimerTick;
+        if (_timer is not null)
+        {
+            _timer.Stop();
+            _timer.Tick -= this.OnTimerTick;
+        }
 
         foreach (var frame in _frames)
         {
@@ -142,6 +185,11 @@ internal sealed class GifAnimation : IDisposable
 
     private void OnTimerTick(object? _, EventArgs e)
     {
+        if (_target is null || _timer is null)
+        {
+            return;
+        }
+
         _current = (_current + 1) % _frames.Length;
         _target.Source = _frames[_current];
         _timer.Interval = _delays[_current];
