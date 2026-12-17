@@ -105,7 +105,7 @@ public static class Program
         return result;
     }
 
-    private static string GetProgramUsage()
+    internal static string GetProgramUsage()
         => $"""
             PixelPeek v{Version}
             Simple image slideshow

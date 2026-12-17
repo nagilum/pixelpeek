@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Controls;
@@ -50,6 +51,16 @@ internal sealed class GifAnimation : IDisposable
     public Bitmap FirstFrame => _frames[0];
 
     public PixelSize Size => _frames[0].PixelSize;
+
+    internal int FrameCount => _frames.Length;
+
+    internal IReadOnlyList<TimeSpan> Delays => _delays;
+
+    /// <summary>
+    /// How long to show a frame, given the duration stored in the GIF.
+    /// </summary>
+    internal static TimeSpan GetFrameDelay(int durationMs)
+        => TimeSpan.FromMilliseconds(durationMs < MinFrameDelayMs ? DefaultFrameDelayMs : durationMs);
 
     /// <summary>
     /// Decodes the file as an animated GIF.
@@ -110,8 +121,7 @@ internal sealed class GifAnimation : IDisposable
                     throw new InvalidOperationException($"Failed to decode GIF frame {i}: {result}");
                 }
 
-                var delay = frameInfos[i].Duration;
-                delays[i] = TimeSpan.FromMilliseconds(delay < MinFrameDelayMs ? DefaultFrameDelayMs : delay);
+                delays[i] = GetFrameDelay(frameInfos[i].Duration);
             }
         }
         catch

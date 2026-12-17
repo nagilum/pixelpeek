@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Text.RegularExpressions;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
@@ -14,7 +13,7 @@ namespace PixelPeek;
 /// <summary>
 /// Simple message box, used to show usage info and errors when the app isn't started from a terminal.
 /// </summary>
-public partial class MessageWindow : Window
+public class MessageWindow : Window
 {
     private static readonly FontFamily MonospaceFont = new("Cascadia Mono, Consolas, Menlo, DejaVu Sans Mono, monospace");
 
@@ -76,26 +75,24 @@ public partial class MessageWindow : Window
         var links = new List<(int Start, int End, Uri Uri)>();
         var position = 0;
 
-        foreach (Match match in UrlRegex().Matches(message))
+        foreach (var segment in MessageSegment.Split(message))
         {
-            if (match.Index > position)
+            if (segment.Link is null)
             {
-                textBlock.Inlines.Add(new Run(message[position..match.Index]));
+                textBlock.Inlines.Add(new Run(segment.Text));
+            }
+            else
+            {
+                textBlock.Inlines.Add(new Run(segment.Text)
+                {
+                    Foreground = LinkBrush,
+                    TextDecorations = TextDecorations.Underline
+                });
+
+                links.Add((position, position + segment.Text.Length, segment.Link));
             }
 
-            textBlock.Inlines.Add(new Run(match.Value)
-            {
-                Foreground = LinkBrush,
-                TextDecorations = TextDecorations.Underline
-            });
-
-            position = match.Index + match.Length;
-            links.Add((match.Index, position, new Uri(match.Value)));
-        }
-
-        if (position < message.Length)
-        {
-            textBlock.Inlines.Add(new Run(message[position..]));
+            position += segment.Text.Length;
         }
 
         if (links.Count is 0)
@@ -148,7 +145,4 @@ public partial class MessageWindow : Window
 
         return textBlock;
     }
-
-    [GeneratedRegex(@"https?://\S+")]
-    private static partial Regex UrlRegex();
 }
