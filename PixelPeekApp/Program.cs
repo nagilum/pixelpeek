@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using Avalonia;
+using Avalonia.Controls;
 
 namespace PixelPeek;
 
@@ -23,7 +24,7 @@ public static class Program
 
             if (Options.ShowHelp)
             {
-                ShowProgramUsage();
+                ShowMessage($"PixelPeek v{Version}", GetProgramUsage());
                 return;
             }
 
@@ -31,11 +32,16 @@ public static class Program
         }
         catch (Exception ex)
         {
-            Console.WriteLine($"[{ex.GetType().Name}] {ex.Message}");
+            ShowMessage($"PixelPeek v{Version} - Error", $"[{ex.GetType().Name}] {ex.Message}");
             return;
         }
-        
-        var app = AppBuilder.Configure<App>()
+
+        RunApp(() => new SlideshowWindow());
+    }
+
+    private static void RunApp(Func<Window> window)
+    {
+        var app = AppBuilder.Configure(() => new App(window))
             .UsePlatformDetect()
             .WithInterFont()
             .LogToTrace();
@@ -45,6 +51,21 @@ public static class Program
         #endif
 
         app.StartWithClassicDesktopLifetime([]);
+    }
+
+    /// <summary>
+    /// Write the message to the console if started from a terminal, otherwise show it in a message window.
+    /// </summary>
+    private static void ShowMessage(string title, string message)
+    {
+        if (TerminalDetection.IsStartedFromTerminal())
+        {
+            Console.WriteLine(message);
+        }
+        else
+        {
+            RunApp(() => new MessageWindow(title, message));
+        }
     }
     
     internal static List<string> GetFiles(ProgramOptions options)
@@ -84,9 +105,8 @@ public static class Program
         return result;
     }
 
-    private static void ShowProgramUsage()
-        => Console.WriteLine(
-            $"""
+    private static string GetProgramUsage()
+        => $"""
             PixelPeek v{Version}
             Simple image slideshow
             
@@ -105,7 +125,7 @@ public static class Program
             
             Source and documentation available at https://github.com/nagilum/pixelpeek
             
-            """);
+            """;
     
     internal static void TryParseCmdArgs(string[] args, ProgramOptions options)
     {
